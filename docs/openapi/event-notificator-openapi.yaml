@@ -1,0 +1,290 @@
+openapi: 3.0.0
+info:
+  title: Event Notificator API
+  description: API for managing event notifications
+  version: 1.0.0
+servers:
+  - url: http://localhost:8081
+tags:
+  - name: Notifications
+    description: Read and mark notifications generated from event changes
+paths:
+  "/notifications":
+    get:
+      summary: Get all unread notifications for the user. Allowed roles=[ADMIN, USER]
+      description: |-
+        Get unread notifications for the current user. The user ID and role are extracted from the JWT token issued by the event-manager service.
+
+        The response returns user notifications, not the raw Kafka DTO. Each notification has its own `notificationId`, a short `message`, and a structured `payload` with details of the event change.
+
+        If there are no unread notifications, the service must return `200 OK` and an empty array.
+
+        Changes by iteration:
+        - Iteration 4: endpoint added; response is built around a notification DTO with `notificationId`, `message`, and `payload`.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of unread user notifications returned successfully
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  "$ref": "#/components/schemas/NotificationResponse"
+        '400':
+          "$ref": "#/components/responses/BadRequest"
+        '401':
+          "$ref": "#/components/responses/Unauthorized"
+        '403':
+          "$ref": "#/components/responses/Forbidden"
+        '500':
+          "$ref": "#/components/responses/ServerError"
+      tags:
+        - Notifications
+    post:
+      summary: Mark notifications as read. Allowed roles=[ADMIN, USER]
+      description: |-
+        Mark the specified notifications as read. The request uses the `notificationId` values obtained from `GET /notifications`.
+
+        Only records belonging to the current user from the JWT should be updated. If some IDs are not found or belong to another user, the service must safely ignore them and not fail with an error.
+
+        Changes by iteration:
+        - Iteration 4: endpoint added.
+        - Iteration 5: internal logic changed: after mark-as-read, added synchronization of the unread counter in Redis with the actual value from the DB.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/MarkNotificationsAsReadRequest"
+      responses:
+        '204':
+          description: Notifications marked as read successfully
+        '400':
+          "$ref": "#/components/responses/BadRequest"
+        '401':
+          "$ref": "#/components/responses/Unauthorized"
+        '403':
+          "$ref": "#/components/responses/Forbidden"
+        '500':
+          "$ref": "#/components/responses/ServerError"
+      tags:
+        - Notifications
+components:
+  schemas:
+    MarkNotificationsAsReadRequest:
+      type: object
+      description: Request to mark a list of notifications as read
+      required:
+        - notificationIds
+      properties:
+        notificationIds:
+          type: array
+          description: List of notification IDs to be marked as read
+          items:
+            type: integer
+            format: int64
+      example:
+        notificationIds:
+          - 101
+          - 102
+          - 103
+    NotificationResponse:
+      type: object
+      description: User notification indicating that a related event has been modified
+      required:
+        - notificationId
+        - type
+        - eventId
+        - createdAt
+        - isRead
+        - message
+        - payload
+      properties:
+        notificationId:
+          type: integer
+          format: int64
+          description: Unique identifier of the user notification
+        type:
+          type: string
+          description: Notification type
+          example: EVENT_UPDATED
+        eventId:
+          type: integer
+          format: int64
+          description: Identifier of the event to which the notification relates
+        createdAt:
+          type: string
+          format: date-time
+          description: Date and time when the user notification was created
+        isRead:
+          type: boolean
+          description: Flag indicating whether the notification has been read
+        message:
+          type: string
+          description: Short human-readable message for quick display
+          example: The event has been updated
+        payload:
+          "$ref": "#/components/schemas/NotificationPayload"
+      example:
+        notificationId: 101
+        type: EVENT_UPDATED
+        eventId: 10
+        createdAt: '2026-03-16T12:00:00Z'
+        isRead: false
+        message: The event has been updated
+        payload:
+          messageId: 6e7c9f2d-1f87-4f58-8e5f-4d3b5e8b2b11
+          eventType: EVENT_UPDATED
+          occurredAt: '2026-03-16T12:00:00Z'
+          changedById: 3
+          ownerId: 5
+          eventName: Java Meetup
+          changes:
+            - field: date
+              oldValue: '2026-03-20T10:00:00Z'
+              newValue: '2026-03-21T10:00:00Z'
+            - field: status
+              oldValue: WAIT_START
+              newValue: CANCELLED
+    NotificationPayload:
+      type: object
+      description: |-
+        Structured payload of the event change. Logically corresponds to the data
+        that was saved in `notification_event_payloads`.
+      required:
+        - messageId
+        - eventType
+        - occurredAt
+        - changes
+      properties:
+        messageId:
+          type: string
+          format: uuid
+          description: Technical identifier of the Kafka message for idempotency
+        eventType:
+          type: string
+          description: Domain event type
+          example: EVENT_UPDATED
+        occurredAt:
+          type: string
+          format: date-time
+          description: Date and time when the change occurred
+        changedById:
+          type: integer
+          format: int64
+          nullable: true
+          description: User who made the change. May be `null` if the change was made by the system or scheduler
+        ownerId:
+          type: integer
+          format: int64
+          description: Event owner
+        eventName:
+          type: string
+          description: Snapshot of the event name at the time the notification was saved
+          example: Java Meetup
+        changes:
+          type: array
+          description: List of changed event fields
+          items:
+            "$ref": "#/components/schemas/NotificationChange"
+    NotificationChange:
+      type: object
+      description: Change of a single event field
+      required:
+        - field
+      properties:
+        field:
+          type: string
+          description: Name of the changed event field
+          example: status
+        oldValue:
+          nullable: true
+          description: Old value of the field
+          oneOf:
+            - type: string
+            - type: integer
+            - type: number
+            - type: boolean
+        newValue:
+          nullable: true
+          description: New value of the field
+          oneOf:
+            - type: string
+            - type: integer
+            - type: number
+            - type: boolean
+      example:
+        field: status
+        oldValue: WAIT_START
+        newValue: CANCELLED
+    ErrorMessageResponse:
+      type: object
+      description: Error object returned when an error occurs on the server. Contains different content depending on the type and context of the error.
+      required:
+        - message
+        - detailedMessage
+        - dateTime
+      example:
+        message: Error message
+        detailedMessage: More detailed error message
+        dateTime: '2024-12-03T10:15:30'
+      properties:
+        message:
+          type: string
+          description: Human-readable error message
+        detailedMessage:
+          type: string
+          description: More detailed error message. For example, exception contents
+        dateTime:
+          type: string
+          format: date-time
+          description: Date and time when the error occurred. Format "YYYY-MM-DDThh:mm:ss"
+  responses:
+    BadRequest:
+      description: Request with invalid data. For example, invalid request parameters or an empty required `notificationIds` list.
+      content:
+        application/json:
+          schema:
+            "$ref": "#/components/schemas/ErrorMessageResponse"
+          example:
+            message: Bad request
+            detailedMessage: More detailed error message
+            dateTime: '2024-12-03T10:15:30'
+    Unauthorized:
+      description: Authentication is missing or failed
+      content:
+        application/json:
+          schema:
+            "$ref": "#/components/schemas/ErrorMessageResponse"
+          example:
+            message: Authentication required
+            detailedMessage: More detailed error message
+            dateTime: '2024-12-03T10:15:30'
+    Forbidden:
+      description: The user does not have sufficient permissions to perform this operation
+      content:
+        application/json:
+          schema:
+            "$ref": "#/components/schemas/ErrorMessageResponse"
+          example:
+            message: Insufficient permissions to perform this operation
+            detailedMessage: More detailed error message
+            dateTime: '2024-12-03T10:15:30'
+    ServerError:
+      description: Internal server error
+      content:
+        application/json:
+          schema:
+            "$ref": "#/components/schemas/ErrorMessageResponse"
+          example:
+            message: Internal server error
+            detailedMessage: More detailed error message
+            dateTime: '2024-12-03T10:15:30'
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer

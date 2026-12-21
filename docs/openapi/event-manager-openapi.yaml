@@ -1,0 +1,1620 @@
+openapi: 3.0.0
+info:
+  description: API for managing event locations
+  title: Event Management Service
+  version: 1.0.0
+servers:
+  - url: http://localhost:8080
+security:
+  - bearerAuth: []
+tags:
+  - name: Auth
+    description: Registration and authentication with JWT access tokens
+  - name: Users
+    description: User management endpoints
+  - name: Locations
+    description: Location CRUD and capacity constraints
+  - name: Events
+    description: Event CRUD, search and ownership rules
+  - name: Registrations
+    description: User registration and cancellation for events
+paths:
+  "/locations":
+    get:
+      description: |-
+        Get a list of all locations.
+
+        Changes by iteration:
+        - Iteration 1: add endpoint to get the list of locations.
+        - Iteration 2: endpoint is now called only with Bearer JWT; access is allowed for ADMIN and USER roles.
+        - Iteration 5: internal read logic changed; cache-aside with Redis is used for the list of locations.
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                items:
+                  "$ref": "#/components/schemas/EventLocation"
+                type: array
+          description: List of all locations
+        '401':
+          content:
+            application/json:
+              example:
+                message: Authentication required
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Authentication is missing or failed
+        '403':
+          content:
+            application/json:
+              example:
+                message: Insufficient permissions to perform this operation
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: The user does not have sufficient permissions to perform this operation
+        '500':
+          content:
+            application/json:
+              example:
+                message: Internal server error
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Internal server error
+      summary: Get list of all locations. Allowed roles=[ADMIN, USER]
+      tags:
+        - Locations
+    post:
+      description: |-
+        Create a new location. The Id must be generated on the application side (by the database).
+
+        Changes by iteration:
+        - Iteration 1: add endpoint to create a location with request body validation and return the created entity.
+        - Iteration 2: endpoint is now called only with Bearer JWT; access is allowed only for the ADMIN role.
+        - Iteration 5: internal logic after writing changed; location cache invalidation added.
+      requestBody:
+        content:
+          application/json:
+            example:
+              name: Ice Palace
+              address: 1 Pyatiletok St, St. Petersburg
+              capacity: 12300
+              description: Sports and concert complex in St. Petersburg
+            schema:
+              "$ref": "#/components/schemas/EventLocation"
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/EventLocation"
+          description: Location created successfully
+        '400':
+          content:
+            application/json:
+              example:
+                message: Bad request
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Request with invalid data. For example, attempting to take an already used
+            login or invalid request parameters.
+        '401':
+          content:
+            application/json:
+              example:
+                message: Authentication required
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Authentication is missing or failed
+        '403':
+          content:
+            application/json:
+              example:
+                message: Insufficient permissions to perform this operation
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: The user does not have sufficient permissions to perform this operation
+        '500':
+          content:
+            application/json:
+              example:
+                message: Internal server error
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Internal server error
+      summary: Create a new location. Allowed roles=[ADMIN]
+      tags:
+        - Locations
+  "/locations/{locationId}":
+    delete:
+      description: |-
+        Delete a location by ID.
+
+        Changes by iteration:
+        - Iteration 1: add endpoint to delete a location by locationId. If the location is not found, 404 must be returned.
+        - Iteration 2: endpoint is now called only with Bearer JWT; access is allowed only for the ADMIN role.
+        - Iteration 3: add constraint; a location cannot be deleted if there are already events assigned to it. In this case, 400 must be returned.
+        - Iteration 5: internal logic after deletion changed; location cache invalidation added.
+      parameters:
+        - description: Unique identifier of the location
+          in: path
+          name: locationId
+          required: true
+          schema:
+            example: 42
+            format: int64
+            type: integer
+      responses:
+        '204':
+          description: Location deleted successfully
+        '400':
+          content:
+            application/json:
+              example:
+                message: Bad request
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Request with invalid data. For example, attempting to delete a location that already has events.
+        '401':
+          content:
+            application/json:
+              example:
+                message: Authentication required
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Authentication is missing or failed
+        '403':
+          content:
+            application/json:
+              example:
+                message: Insufficient permissions to perform this operation
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: The user does not have sufficient permissions to perform this operation
+        '404':
+          content:
+            application/json:
+              example:
+                message: Entity not found
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Entity not found.
+        '500':
+          content:
+            application/json:
+              example:
+                message: Internal server error
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Internal server error
+      summary: Delete a location. Allowed roles=[ADMIN]
+      tags:
+        - Locations
+    get:
+      description: |-
+        Get a location by ID.
+
+        Changes by iteration:
+        - Iteration 1: add endpoint to get a location by locationId. If the location is not found, 404 must be returned.
+        - Iteration 2: endpoint is now called only with Bearer JWT; access is allowed for ADMIN and USER roles.
+        - Iteration 5: internal read logic changed; cache-aside with Redis is used for location by id.
+      parameters:
+        - description: Unique identifier of the location
+          in: path
+          name: locationId
+          required: true
+          schema:
+            example: 42
+            format: int64
+            type: integer
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/EventLocation"
+          description: Successful response
+        '400':
+          content:
+            application/json:
+              example:
+                message: Bad request
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Request with invalid data. For example, attempting to take an already used
+            login or invalid request parameters.
+        '401':
+          content:
+            application/json:
+              example:
+                message: Authentication required
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Authentication is missing or failed
+        '403':
+          content:
+            application/json:
+              example:
+                message: Insufficient permissions to perform this operation
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: The user does not have sufficient permissions to perform this operation
+        '404':
+          content:
+            application/json:
+              example:
+                message: Entity not found
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Entity not found.
+        '500':
+          content:
+            application/json:
+              example:
+                message: Internal server error
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Internal server error
+      summary: Get location by ID. Allowed roles=[ADMIN, USER]
+      tags:
+        - Locations
+    put:
+      description: |-
+        Update a location by ID.
+
+        Changes by iteration:
+        - Iteration 1: add endpoint to update a location with request body validation. If the location is not found, 404 must be returned.
+        - Iteration 2: endpoint is now called only with Bearer JWT; access is allowed only for the ADMIN role.
+        - Iteration 3: add constraint; capacity cannot be reduced if it violates the constraints of existing events at this location. In this case, 400 must be returned.
+        - Iteration 5: internal logic after update changed; location cache invalidation added.
+      parameters:
+        - description: Unique identifier of the location
+          in: path
+          name: locationId
+          required: true
+          schema:
+            example: 42
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            example:
+              name: New location name
+              address: New address
+              capacity: 20000
+              description: New description
+            schema:
+              "$ref": "#/components/schemas/EventLocation"
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/EventLocation"
+          description: Location updated successfully
+        '400':
+          content:
+            application/json:
+              example:
+                message: Bad request
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Request with invalid data. For example, attempting to take an already used
+            login or invalid request parameters.
+        '401':
+          content:
+            application/json:
+              example:
+                message: Authentication required
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Authentication is missing or failed
+        '403':
+          content:
+            application/json:
+              example:
+                message: Insufficient permissions to perform this operation
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: The user does not have sufficient permissions to perform this operation
+        '404':
+          content:
+            application/json:
+              example:
+                message: Entity not found
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Entity not found.
+        '500':
+          content:
+            application/json:
+              example:
+                message: Internal server error
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Internal server error
+      summary: Update a location. Allowed roles=[ADMIN]
+      tags:
+        - Locations
+  "/users":
+    post:
+      description: |-
+        Available without authorization. By default, a user with the USER role is created. It must be impossible to create a user with the ADMIN role. Login uniqueness must be checked. Logins must be different for different users.
+
+        Changes by iteration:
+        - Iteration 2: endpoint added.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/UserRegistration"
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/User"
+          description: User registered successfully
+        '400':
+          content:
+            application/json:
+              example:
+                message: Bad request
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Request with invalid data. For example, attempting to take an already used
+            login or invalid request parameters.
+        '500':
+          content:
+            application/json:
+              example:
+                message: Internal server error
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Internal server error
+      security: []
+      summary: Register a new user [available without JWT]
+      tags:
+        - Auth
+  "/users/{userId}":
+    get:
+      description: |-
+        Get user data (available only to admins). Note that the password must not be returned in the response body.
+
+        Changes by iteration:
+        - Iteration 2: endpoint added.
+      parameters:
+        - description: Unique identifier of the user
+          in: path
+          name: userId
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/User"
+          description: User information
+        '401':
+          content:
+            application/json:
+              example:
+                message: Authentication required
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Authentication is missing or failed
+        '403':
+          content:
+            application/json:
+              example:
+                message: Insufficient permissions to perform this operation
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: The user does not have sufficient permissions to perform this operation
+        '404':
+          content:
+            application/json:
+              example:
+                message: Entity not found
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Entity not found.
+        '500':
+          content:
+            application/json:
+              example:
+                message: Internal server error
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Internal server error
+      summary: Get user information by ID. Allowed roles=[ADMIN]
+      tags:
+        - Users
+  "/users/auth":
+    post:
+      description: |-
+        Available without authorization. Obtain a JWT token using user credentials.
+
+        Changes by iteration:
+        - Iteration 2: endpoint added.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/UserCredentials"
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/JwtResponse"
+          description: Authorization successful, JWT returned
+        '400':
+          content:
+            application/json:
+              example:
+                message: Bad request
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Request with invalid data. For example, attempting to take an already used
+            login or invalid request parameters.
+        '401':
+          content:
+            application/json:
+              example:
+                message: Authentication required
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Authentication is missing or failed
+        '500':
+          content:
+            application/json:
+              example:
+                message: Internal server error
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Internal server error
+      security: []
+      summary: Authorize user and obtain JWT [available without JWT]
+      tags:
+        - Auth
+  "/events":
+    post:
+      description: |-
+        Ensure validation of all fields. All fields are required upon creation, and business logic must be enforced (e.g., time cannot be in the past, cost > 0, etc.). The location must exist and its capacity must be sufficient to host the event, i.e., there must be enough places for all participants. The organizer (creator) of the event is not counted as a participant.
+
+        Changes by iteration:
+        - Iteration 3: endpoint added.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/EventCreateRequestDto"
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/EventDto"
+          description: Event created successfully. The created event is returned.
+        '400':
+          content:
+            application/json:
+              example:
+                message: Bad request
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Request with invalid data. For example, attempting to take an already used
+            login or invalid request parameters.
+        '401':
+          content:
+            application/json:
+              example:
+                message: Authentication required
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Authentication is missing or failed
+        '403':
+          content:
+            application/json:
+              example:
+                message: Insufficient permissions to perform this operation
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: The user does not have sufficient permissions to perform this operation
+        '404':
+          content:
+            application/json:
+              example:
+                message: Entity not found
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Entity not found.
+        '500':
+          content:
+            application/json:
+              example:
+                message: Internal server error
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Internal server error
+      summary: Create a new event. Allowed roles=[USER]
+      tags:
+        - Events
+  "/events/{eventId}":
+    delete:
+      description: |-
+        Available only to ADMIN or the creator of the event. That is, the role from the JWT token must be ADMIN, or userId must match the event creator. "Soft deletion" must be implemented — the database row is not actually deleted; only the event status is changed to CANCELLED. Note that not every event can be cancelled (only events that have not started yet can be cancelled).
+
+        Changes by iteration:
+        - Iteration 3: endpoint added.
+        - Iteration 4: when cancelling an event, added publishing a domain event to Kafka following the common iteration 4 contract: `messageId`, `eventType`, `eventId`, `occurredAt`, `ownerId`, `changedById`, `subscribers`, `changes[]`; cancellation is reflected as a change to the `status` field.
+        - Iteration 5: internal logic after event cancellation changed: added cache invalidation for the event by id.
+      parameters:
+        - description: Unique identifier of the event
+          in: path
+          name: eventId
+          required: true
+          schema:
+            example: 10
+            format: int64
+            type: integer
+      responses:
+        '204':
+          description: Event deleted successfully
+        '400':
+          content:
+            application/json:
+              example:
+                message: Bad request
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Request with invalid data. For example, attempting to take an already used
+            login or invalid request parameters.
+        '401':
+          content:
+            application/json:
+              example:
+                message: Authentication required
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Authentication is missing or failed
+        '403':
+          content:
+            application/json:
+              example:
+                message: Insufficient permissions to perform this operation
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: The user does not have sufficient permissions to perform this operation
+        '404':
+          content:
+            application/json:
+              example:
+                message: Entity not found
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Entity not found.
+        '500':
+          content:
+            application/json:
+              example:
+                message: Internal server error
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Internal server error
+      summary: Delete an event. Allowed roles=[USER, ADMIN]
+      tags:
+        - Events
+    get:
+      description: |-
+        Provide error handling if the event is not found.
+
+        Changes by iteration:
+        - Iteration 3: endpoint added.
+        - Iteration 5: internal read logic changed: cache-aside with Redis is used for event by id; the cache is also invalidated when the event status is changed by the scheduler.
+      parameters:
+        - description: Unique identifier of the event
+          in: path
+          name: eventId
+          required: true
+          schema:
+            example: 10
+            format: int64
+            type: integer
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/EventDto"
+          description: Event data
+        '400':
+          content:
+            application/json:
+              example:
+                message: Bad request
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Request with invalid data. For example, attempting to take an already used
+            login or invalid request parameters.
+        '401':
+          content:
+            application/json:
+              example:
+                message: Authentication required
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Authentication is missing or failed
+        '403':
+          content:
+            application/json:
+              example:
+                message: Insufficient permissions to perform this operation
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: The user does not have sufficient permissions to perform this operation
+        '404':
+          content:
+            application/json:
+              example:
+                message: Entity not found
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Entity not found.
+        '500':
+          content:
+            application/json:
+              example:
+                message: Internal server error
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Internal server error
+      summary: Get event by ID. Allowed roles=[USER, ADMIN]
+      tags:
+        - Events
+    put:
+      description: |-
+        Available only to ADMIN or the creator of the event. That is, the role from the JWT token must be ADMIN, or userId must match the event creator. Take into account how an event can be modified. Validate input values, e.g., maxPlaces must be greater than the number of already registered users, cost > 0, duration > 0, etc.
+
+        Changes by iteration:
+        - Iteration 3: endpoint added.
+        - Iteration 4: when updating an event, added publishing a domain event to Kafka following the common iteration 4 contract: `messageId`, `eventType`, `eventId`, `occurredAt`, `ownerId`, `changedById`, `subscribers`, `changes[]`. If the change is not initiated by a user, `changedById` may be `null`.
+        - Iteration 5: internal logic after update changed: added cache invalidation for the event by id.
+      parameters:
+        - description: Unique identifier of the event
+          in: path
+          name: eventId
+          required: true
+          schema:
+            example: 10
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/EventUpdateRequestDto"
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/EventDto"
+          description: Updated event
+        '400':
+          content:
+            application/json:
+              example:
+                message: Bad request
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Request with invalid data. For example, attempting to take an already used
+            login or invalid request parameters.
+        '401':
+          content:
+            application/json:
+              example:
+                message: Authentication required
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Authentication is missing or failed
+        '403':
+          content:
+            application/json:
+              example:
+                message: Insufficient permissions to perform this operation
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: The user does not have sufficient permissions to perform this operation
+        '404':
+          content:
+            application/json:
+              example:
+                message: Entity not found
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Entity not found.
+        '500':
+          content:
+            application/json:
+              example:
+                message: Internal server error
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Internal server error
+      summary: Update an event. Allowed roles=[USER, ADMIN]
+      tags:
+        - Events
+  "/events/search":
+    post:
+      description: |-
+        Search for events using a filter. If all fields are empty, the list of all events should be returned.
+        Support the full set of filters from `EventSearchRequestDto`: name, ranges for places,
+        start date, cost, duration, as well as `locationId` and `eventStatus`.
+        Use exact match for the `name` field rather than substring search.
+
+        Changes by iteration:
+        - Iteration 3: endpoint added.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/EventSearchRequestDto"
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                items:
+                  "$ref": "#/components/schemas/EventDto"
+                type: array
+          description: List of events matching the specified filters
+        '400':
+          content:
+            application/json:
+              example:
+                message: Bad request
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Request with invalid data. For example, attempting to take an already used
+            login or invalid request parameters.
+        '401':
+          content:
+            application/json:
+              example:
+                message: Authentication required
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Authentication is missing or failed
+        '403':
+          content:
+            application/json:
+              example:
+                message: Insufficient permissions to perform this operation
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: The user does not have sufficient permissions to perform this operation
+        '500':
+          content:
+            application/json:
+              example:
+                message: Internal server error
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Internal server error
+      summary: Search events by filter. Allowed roles=[USER, ADMIN]
+      tags:
+        - Events
+  "/events/my":
+    get:
+      description: |-
+        All events created by the user making the request.
+
+        Changes by iteration:
+        - Iteration 3: endpoint added.
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                items:
+                  "$ref": "#/components/schemas/EventDto"
+                type: array
+          description: List of events created by the user
+        '401':
+          content:
+            application/json:
+              example:
+                message: Authentication required
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Authentication is missing or failed
+        '403':
+          content:
+            application/json:
+              example:
+                message: Insufficient permissions to perform this operation
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: The user does not have sufficient permissions to perform this operation
+        '500':
+          content:
+            application/json:
+              example:
+                message: Internal server error
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Internal server error
+      summary: Get all events created by the current user. Allowed
+        roles=[USER]
+      tags:
+        - Events
+  "/events/registrations/{eventId}":
+    post:
+      description: |-
+        Ensure that the event status allows registration. Registration is only allowed
+        for an event in the `WAIT_START` status if there are free places remaining.
+        Registration is prohibited for `STARTED`, `CANCELLED`, and `FINISHED` statuses.
+        The endpoint works only for the `USER` role: the user registers themselves for the event.
+        The `ADMIN` role in this project is considered a platform employee and does not participate in events as an attendee.
+
+        Changes by iteration:
+        - Iteration 3: endpoint added.
+      parameters:
+        - description: Unique identifier of the event
+          in: path
+          name: eventId
+          required: true
+          schema:
+            example: 10
+            format: int64
+            type: integer
+      responses:
+        '200':
+          description: Successfully registered for the event
+        '400':
+          content:
+            application/json:
+              example:
+                message: Bad request
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Request with invalid data. For example, attempting to take an already used
+            login or invalid request parameters.
+        '401':
+          content:
+            application/json:
+              example:
+                message: Authentication required
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Authentication is missing or failed
+        '403':
+          content:
+            application/json:
+              example:
+                message: Insufficient permissions to perform this operation
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: The user does not have sufficient permissions to perform this operation
+        '404':
+          content:
+            application/json:
+              example:
+                message: Entity not found
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Entity not found.
+        '500':
+          content:
+            application/json:
+              example:
+                message: Internal server error
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Internal server error
+      summary: Register a user for an event by ID. Allowed roles=[USER]
+      tags:
+        - Registrations
+  "/events/registrations/cancel/{eventId}":
+    delete:
+      description: |-
+        Take into account the event status. Registration cannot be cancelled if the event has already started or finished.
+        The endpoint works only for the `USER` role: the user cancels only their own registration.
+        The `ADMIN` role in this project is considered a platform employee and does not participate in events as an attendee.
+
+        Changes by iteration:
+        - Iteration 3: endpoint added.
+      parameters:
+        - description: Unique identifier of the event
+          in: path
+          name: eventId
+          required: true
+          schema:
+            example: 10
+            format: int64
+            type: integer
+      responses:
+        '204':
+          description: Event registration cancelled successfully
+        '400':
+          content:
+            application/json:
+              example:
+                message: Bad request
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Request with invalid data. For example, attempting to take an already used
+            login or invalid request parameters.
+        '401':
+          content:
+            application/json:
+              example:
+                message: Authentication required
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Authentication is missing or failed
+        '403':
+          content:
+            application/json:
+              example:
+                message: Insufficient permissions to perform this operation
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: The user does not have sufficient permissions to perform this operation
+        '404':
+          content:
+            application/json:
+              example:
+                message: Entity not found
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Entity not found.
+        '500':
+          content:
+            application/json:
+              example:
+                message: Internal server error
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Internal server error
+      summary: Cancel event registration. Allowed roles=[USER]
+      tags:
+        - Registrations
+  "/events/registrations/my":
+    get:
+      description: |-
+        All events the current user is registered for. All events must be returned,
+        including cancelled or finished ones. This endpoint applies only to the `USER` role because
+        `ADMIN` is not an event participant in this project.
+
+        Changes by iteration:
+        - Iteration 3: endpoint added.
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                items:
+                  "$ref": "#/components/schemas/EventDto"
+                type: array
+          description: List of events the user is registered for
+        '401':
+          content:
+            application/json:
+              example:
+                message: Authentication required
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Authentication is missing or failed
+        '403':
+          content:
+            application/json:
+              example:
+                message: Insufficient permissions to perform this operation
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: The user does not have sufficient permissions to perform this operation
+        '500':
+          content:
+            application/json:
+              example:
+                message: Internal server error
+                detailedMessage: More detailed error message
+                dateTime: '2024-12-03T10:15:30'
+              schema:
+                "$ref": "#/components/schemas/ErrorMessageResponse"
+          description: Internal server error
+      summary: Get events the current user is registered for.
+        Allowed roles=[USER]
+      tags:
+        - Registrations
+components:
+  parameters:
+    locationId:
+      description: Unique identifier of the location
+      in: path
+      name: locationId
+      required: true
+      schema:
+        example: 42
+        format: int64
+        type: integer
+    userId:
+      description: Unique identifier of the user
+      in: path
+      name: userId
+      required: true
+      schema:
+        format: int64
+        type: integer
+    eventId:
+      description: Unique identifier of the event
+      in: path
+      name: eventId
+      required: true
+      schema:
+        example: 10
+        format: int64
+        type: integer
+  responses:
+    BadRequest:
+      content:
+        application/json:
+          example:
+            message: Bad request
+            detailedMessage: More detailed error message
+            dateTime: '2024-12-03T10:15:30'
+          schema:
+            "$ref": "#/components/schemas/ErrorMessageResponse"
+      description: Request with invalid data. For example, attempting to take an already used
+        login or invalid request parameters.
+    Unauthorized:
+      content:
+        application/json:
+          example:
+            message: Authentication required
+            detailedMessage: More detailed error message
+            dateTime: '2024-12-03T10:15:30'
+          schema:
+            "$ref": "#/components/schemas/ErrorMessageResponse"
+      description: Authentication is missing or failed
+    Forbidden:
+      content:
+        application/json:
+          example:
+            message: Insufficient permissions to perform this operation
+            detailedMessage: More detailed error message
+            dateTime: '2024-12-03T10:15:30'
+          schema:
+            "$ref": "#/components/schemas/ErrorMessageResponse"
+      description: The user does not have sufficient permissions to perform this operation
+    NotFound:
+      content:
+        application/json:
+          example:
+            message: Entity not found
+            detailedMessage: More detailed error message
+            dateTime: '2024-12-03T10:15:30'
+          schema:
+            "$ref": "#/components/schemas/ErrorMessageResponse"
+      description: Entity not found.
+    ServerError:
+      content:
+        application/json:
+          example:
+            message: Internal server error
+            detailedMessage: More detailed error message
+            dateTime: '2024-12-03T10:15:30'
+          schema:
+            "$ref": "#/components/schemas/ErrorMessageResponse"
+      description: Internal server error
+  schemas:
+    ErrorMessageResponse:
+      example:
+        message: Error message
+        detailedMessage: More detailed error message
+        dateTime: '2024-12-03T10:15:30'
+      properties:
+        message:
+          description: Human-readable error message
+          type: string
+        detailedMessage:
+          description: More detailed error message. For example, exception contents
+          type: string
+        dateTime:
+          description: Date and time when the error occurred. Format "YYYY-MM-DDThh:mm:ss"
+          format: date-time
+          type: string
+      required:
+        - dateTime
+        - detailedMessage
+        - message
+      type: object
+    EventLocation:
+      example:
+        id: 42
+        name: Ice Palace
+        address: 1 Pyatiletok St, St. Petersburg
+        capacity: 12300
+        description: Sports and concert complex in St. Petersburg
+      properties:
+        id:
+          description: Unique identifier of the location
+          format: int64
+          readOnly: true
+          type: integer
+        name:
+          description: Name of the location
+          type: string
+        address:
+          description: Address of the location
+          type: string
+        capacity:
+          description: Capacity of the location
+          minimum: 5
+          type: integer
+        description:
+          description: Additional description of the location
+          type: string
+      required:
+        - address
+        - capacity
+        - name
+      type: object
+    User:
+      description: User data
+      example:
+        id: 10
+        login: user_login
+        age: 21
+        role: USER
+      properties:
+        id:
+          description: Unique identifier of the user
+          format: int64
+          type: integer
+        login:
+          description: Unique user login
+          type: string
+        age:
+          description: User age
+          minimum: 0
+          type: integer
+        role:
+          description: User role
+          enum:
+            - ADMIN
+            - USER
+          type: string
+      required:
+        - age
+        - id
+        - login
+        - role
+      type: object
+    UserRegistration:
+      description: User registration data
+      example:
+        login: new_user
+        password: strongpassword
+        age: 21
+      properties:
+        login:
+          description: User login. Must be unique
+          type: string
+        password:
+          description: User password
+          type: string
+        age:
+          description: User age
+          minimum: 18
+          type: integer
+      required:
+        - age
+        - login
+        - password
+      type: object
+    JwtResponse:
+      example:
+        jwtToken: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+      properties:
+        jwtToken:
+          description: JWT token for authenticated user
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+          type: string
+      type: object
+    UserCredentials:
+      description: User authorization data. Used to obtain a JWT token
+      example:
+        login: user_login
+        password: userpassword
+      properties:
+        login:
+          description: User login for authorization
+          type: string
+        password:
+          description: User password
+          type: string
+      required:
+        - login
+        - password
+      type: object
+    EventDto:
+      example:
+        occupiedPlaces: 7
+        date: '2000-01-23T04:56:07.000+00:00'
+        duration: 60
+        cost: 1200
+        maxPlaces: 10
+        locationId: 5
+        name: Java Lecture
+        id: 42
+        ownerId: 10
+        status: WAIT_START
+      properties:
+        id:
+          example: 42
+          format: int64
+          type: integer
+        name:
+          description: Event name
+          example: Java Lecture
+          type: string
+        ownerId:
+          description: id of the user who created the event
+          example: 10
+          type: integer
+        maxPlaces:
+          description: Maximum number of places at the event
+          example: 10
+          type: integer
+        occupiedPlaces:
+          description: Number of already occupied places (the creator is not counted)
+          example: 7
+          type: integer
+        date:
+          description: Event date and time. Format "YYYY-MM-DDThh:mm:ss"
+          format: date-time
+          type: string
+        cost:
+          description: Cost in rubles
+          example: 1200
+          minimum: 1
+          type: integer
+        duration:
+          description: Duration in minutes
+          example: 60
+          minimum: 30
+          type: integer
+        locationId:
+          description: Identifier of the location where the event takes place
+          type: integer
+        status:
+          "$ref": "#/components/schemas/EventStatus"
+      required:
+        - cost
+        - date
+        - duration
+        - id
+        - locationId
+        - maxPlaces
+        - name
+        - occupiedPlaces
+        - ownerId
+        - status
+      type: object
+    EventStatus:
+      description: |-
+        * WAIT_START - the event is waiting to start. New registrations are available in this state.
+        In this state, it is still possible to cancel the event (move to CANCELLED status); in others, it is not.
+        * STARTED - the event has started. New registrations are unavailable for the event.
+        * CANCELLED - the event has been cancelled by the organizer. New registrations are unavailable for the event.
+        * FINISHED - the event has finished. New registrations are unavailable for the event.
+      enum:
+        - WAIT_START
+        - STARTED
+        - CANCELLED
+        - FINISHED
+      example: WAIT_START
+      type: string
+    EventCreateRequestDto:
+      description: Object with data to create a new event.
+      example:
+        date: '2000-01-23T04:56:07.000+00:00'
+        duration: 60
+        cost: 1200
+        maxPlaces: 10
+        locationId: 10
+        name: Java Lecture
+      properties:
+        name:
+          description: Event name
+          example: Java Lecture
+          type: string
+        maxPlaces:
+          description: Maximum number of places at the event
+          example: 10
+          type: integer
+        date:
+          description: Event date and time. Format "YYYY-MM-DDThh:mm:ss"
+          format: date-time
+          type: string
+        cost:
+          description: Cost in rubles
+          example: 1200
+          minimum: 1
+          type: integer
+        duration:
+          description: Duration in minutes
+          example: 60
+          minimum: 30
+          type: integer
+        locationId:
+          description: Identifier of the location where the event takes place
+          example: 10
+          type: integer
+      required:
+        - cost
+        - date
+        - duration
+        - locationId
+        - maxPlaces
+        - name
+      type: object
+    EventUpdateRequestDto:
+      description: Object with data to update an event
+      example:
+        date: '2000-01-23T04:56:07.000+00:00'
+        duration: 60
+        cost: 3000
+        maxPlaces: 100
+        locationId: 50
+        name: New name
+      properties:
+        name:
+          description: New event name
+          example: New name
+          type: string
+        maxPlaces:
+          description: New number of places for the event. The location must be able to accommodate
+            this many people. Must be greater than the number of already registered people.
+          example: 100
+          type: integer
+        date:
+          description: New event date and time. Format "YYYY-MM-DDThh:mm:ss"
+          format: date-time
+          type: string
+        cost:
+          description: New event cost in rubles
+          example: 3000
+          minimum: 1
+          type: integer
+        duration:
+          description: New duration in minutes
+          example: 60
+          minimum: 30
+          type: integer
+        locationId:
+          description: New location for the event. The location must accommodate the number
+            of users already registered. The location must also accommodate maxPlaces
+            - the number of places at the event.
+          example: 50
+          type: integer
+      type: object
+    EventSearchRequestDto:
+      description: Filter for searching events. No fields are required. If no
+        fields are specified, the list of all events should be returned.
+      example:
+        durationMax: 120
+        dateStartBefore: '2000-01-23T04:56:07.000+00:00'
+        placesMin: 10
+        locationId: 5
+        eventStatus: WAIT_START
+        name: Lecture
+        placesMax: 100
+        costMin: 1000
+        dateStartAfter: '2000-01-23T04:56:07.000+00:00'
+        costMax: 5000
+        durationMin: 60
+      properties:
+        name:
+          description: Event name for exact match search
+          example: Lecture
+          type: string
+        placesMin:
+          description: Minimum event capacity
+          example: 10
+          type: integer
+        placesMax:
+          description: Maximum event capacity
+          example: 100
+          type: integer
+        dateStartAfter:
+          description: Minimum event start date and time. Format "YYYY-MM-DDThh:mm:ss"
+          format: date-time
+          type: string
+        dateStartBefore:
+          description: Maximum event start date and time. Format "YYYY-MM-DDThh:mm:ss"
+          format: date-time
+          type: string
+        costMin:
+          description: Minimum participation cost in rubles
+          example: 1000
+          type: integer
+        costMax:
+          description: Maximum participation cost in rubles
+          example: 5000
+          type: integer
+        durationMin:
+          description: Minimum event duration (in minutes)
+          example: 60
+          type: integer
+        durationMax:
+          description: Maximum event duration (in minutes)
+          example: 120
+          type: integer
+        locationId:
+          description: Event location identifier for filtering
+          example: 5
+          type: integer
+        eventStatus:
+          "$ref": "#/components/schemas/EventStatus"
+      type: object
+  securitySchemes:
+    bearerAuth:
+      bearerFormat: JWT
+      scheme: bearer
+      type: http
